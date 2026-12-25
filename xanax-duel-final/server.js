@@ -9,6 +9,19 @@ if(!DEMO&&(ADMIN_PASS||'').length<12)throw new Error('Set ADMIN_PASS to at least
 const file=path.join(DIR,DEMO?'demo.json':'state.json');
 let S=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{since:Math.floor(Date.now()/1000),seen:{},sessions:{},queue:[],matches:[],payouts:[]};
 S.log=S.log||[];
+S.codes=S.codes||{};S.mode=S.mode||{}; // codes: player id -> permanent friend code. mode: chosen for the next game
+const ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function codeFor(id){
+  while(!S.codes[id]){const c=Array.from({length:6},()=>ABC[crypto.randomInt(ABC.length)]).join('');if(!Object.values(S.codes).includes(c))S.codes[id]=c}
+  return S.codes[id];
+}
+// can two waiting players be matched?
+function fits(a,b){
+  const x=S.mode[a],y=S.mode[b];
+  if(!x||!y||x.type!==y.type)return false;
+  if(x.type==='public')return true;
+  return (x.friend===b&&(!y.friend||y.friend===a))||(y.friend===a&&!x.friend);
+}
 const log=(event,id,info='')=>S.log.push({t:Date.now(),event,id,info});
 let backedUp=0;
 const backup=()=>{if(fs.existsSync(file)){fs.mkdirSync(path.join(DIR,'backups'),{recursive:true});fs.copyFileSync(file,path.join(DIR,'backups',new Date().toISOString().slice(0,13)+'.json'))}};
@@ -54,10 +67,13 @@ function finish(m,winner){
   if(winner)pay(winner,PRIZE,'winner');else m.p.forEach(id=>pay(id,STAKE,'refund: no picks'));
 }
 function tick(){
-  for(const q of S.queue.filter(q=>Date.now()-q.at>1800000&&!online(q.id))){S.queue=S.queue.filter(x=>x!==q);pay(q.id,STAKE,'refund: left waiting')}
+  for(const q of S.queue.filter(q=>Date.now()-q.at>1800000&&!online(q.id))){S.queue=S.queue.filter(x=>x!==q);delete S.mode[q.id];pay(q.id,STAKE,'refund: left waiting')}
   const ready=S.queue.filter(q=>online(q.id));
-  while(ready.length>1){
-    const pair=ready.splice(0,2);
+  while(ready.length){
+    const first=ready.shift(),i=ready.findIndex(q=>fits(first.id,q.id));
+    if(i<0)continue;
+    const pair=[first,ready.splice(i,1)[0]];
+    for(const q of pair)delete S.mode[q.id];
     S.queue=S.queue.filter(q=>!pair.includes(q));
     S.matches.push({id:S.matches.length,p:pair.map(q=>q.id),picks:{},score:{},last:null,round:1,due:Date.now()+TURN});
   }
@@ -80,7 +96,10 @@ function pick(m,id,move){
 function view(me){
   const m=[...S.matches].reverse().find(m=>m.p.includes(me.id));
   const queued=S.queue.some(q=>q.id===me.id);
-  const out={me,demo:!!DEMO,state:queued?'waiting':m&&(!m.done||!me.cleared?.includes(m.id))?'match':'pay'};
+  const mode=S.mode[me.id];
+  const out={me,demo:!!DEMO,paid:queued,code:codeFor(me.id),mode:mode?.type||null,
+    friend:mode?.friend?Object.values(S.sessions).find(s=>s.id===mode.friend)?.name||S.codes[mode.friend]:null,
+    state:m&&(!m.done||!me.cleared?.includes(m.id))&&!queued?'match':!mode?'home':queued?'waiting':'pay'};
   if(out.state==='match'){
     const foe=m.p.find(i=>i!==me.id);
     out.match={id:m.id,round:m.round,foe:Object.values(S.sessions).find(s=>s.id===foe)?.name||foe,
@@ -125,9 +144,22 @@ async function handle(req,res){
   if(url==='/api/logout'){delete S.sessions[b.token];save();return send({})}
   seenAt[me.id]=Date.now();
   const m=active(me.id);
+  if(url==='/api/mode'&&!m){
+    if(!b.type)delete S.mode[me.id];
+    else if(b.type==='public')S.mode[me.id]={type:'public'};
+    else if(b.type==='friend'){
+      const code=String(b.code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+      const friend=code?Number(Object.keys(S.codes).find(id=>S.codes[id]===code)):null;
+      if(code&&!friend)return send({error:'No player has that code. Check it with your friend.'},400);
+      if(friend===me.id)return send({error:'That is your own code. Enter your friend\'s code.'},400);
+      S.mode[me.id]={type:'friend',friend};
+    }
+    // opening a finished match screen is no longer needed once they choose again
+    for(const d of S.matches)if(d.done&&d.p.includes(me.id)&&!me.cleared.includes(d.id))me.cleared.push(d.id);
+  }
   if(url==='/api/pick'&&m&&b.id===m.id&&b.round===m.round)pick(m,me.id,b.move);
   if(url==='/api/again'){const d=S.matches.find(x=>x.id===b.id&&x.done);if(d)me.cleared.push(d.id)}
-  if(url==='/api/refund'){const q=S.queue.find(q=>q.id===me.id);if(q){S.queue=S.queue.filter(x=>x!==q);pay(me.id,STAKE,'refund: left waiting room')}}
+  if(url==='/api/refund'){const q=S.queue.find(q=>q.id===me.id);if(q){S.queue=S.queue.filter(x=>x!==q);delete S.mode[me.id];pay(me.id,STAKE,'refund: left waiting room')}}
   if(url==='/api/demo-pay'&&DEMO)deposit(me.id,STAKE);
   tick();send(view(me));
 }

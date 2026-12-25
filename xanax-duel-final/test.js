@@ -5,11 +5,12 @@ function start(env,args=[]){return spawn(process.execPath,[...args,path.join(__d
 (async()=>{
   let srv=start({DEMO:'1',PORT:'3911',TURN_MS:'1500'});await wait(700);
   const post=async(p,d,port=3911)=>{const r=await fetch(`http://localhost:${port}/api/${p}`,{method:'POST',body:JSON.stringify(d)});return{code:r.status,...await r.json()}};
+  const enter=async token=>{await post('mode',{token,type:'public'});return post('demo-pay',{token})};
   try{
     const a=(await post('login',{key:'a'})).token,b=(await post('login',{key:'b'})).token;
-    await post('demo-pay',{token:a});assert.equal((await post('state',{token:a})).state,'waiting');
-    await post('refund',{token:a});assert.equal((await post('state',{token:a})).state,'pay');
-    await post('demo-pay',{token:a});await post('demo-pay',{token:a});let s=await post('demo-pay',{token:b});assert.equal(s.state,'match');
+    await enter(a);assert.equal((await post('state',{token:a})).state,'waiting');
+    await post('refund',{token:a});assert.equal((await post('state',{token:a})).state,'home');
+    await enter(a);await enter(a);let s=await enter(b);assert.equal(s.state,'match');
     const id=s.match.id;
     for(const round of [1,2]){
       await post('pick',{token:a,move:'rock',id,round:round+5});await post('pick',{token:a,move:'dynamite',id,round});
@@ -19,7 +20,7 @@ function start(env,args=[]){return spawn(process.execPath,[...args,path.join(__d
     }
     s=await post('state',{token:a});assert(s.match.done&&s.match.won);
     await post('again',{token:a,id});await post('again',{token:b,id});
-    await post('demo-pay',{token:a});s=await post('demo-pay',{token:b});
+    await enter(a);s=await enter(b);
     await post('pick',{token:b,move:'paper',id:s.match.id,round:1});await wait(3000);
     assert((await post('state',{token:b})).match.won,'timeout');
     assert.equal((await post('state',{token:'__proto__'})).code,401);
@@ -29,6 +30,25 @@ function start(env,args=[]){return spawn(process.execPath,[...args,path.join(__d
     owed=(await post('admin',{pass:'pw',paid:[owed[0].n]})).payouts;assert.equal(owed.length,2);
     let last;for(let n=0;n<25;n++)last=await post('admin',{pass:'guess'+n});assert.equal(last.code,429,'password spam');
     srv.kill();await wait(300);
+    // friend games, on a fresh server
+    fs.rmSync(path.join(dir,'demo.json'));
+    srv=start({DEMO:'1',PORT:'3913'});await wait(700);
+    const p=(u,d)=>post(u,d,3913),join=async k=>(await p('login',{key:k})).token;
+    const h=await join('host'),f=await join('friend'),r=await join('random'),u=await join('undecided');
+    const code=(await p('state',{token:h})).code;
+    assert.equal(code.length,6);assert.notEqual(code,(await p('state',{token:f})).code,'codes must be unique');
+    assert.equal((await p('state',{token:h})).code,code,'code must not change');
+    assert.equal((await p('mode',{token:f,type:'friend',code:'ZZZZZZZ'})).code,400);
+    assert.equal((await p('mode',{token:h,type:'friend',code})).code,400,'own code');
+    assert.equal((await p('demo-pay',{token:u})).state,'home','paid without choosing must not be matched');
+    await p('mode',{token:h,type:'friend'});assert.equal((await p('demo-pay',{token:h})).state,'waiting');
+    await p('mode',{token:r,type:'public'});assert.equal((await p('demo-pay',{token:r})).state,'waiting','random joined a friend game');
+    await p('mode',{token:f,type:'friend',code:code.toLowerCase()});
+    assert.equal((await p('demo-pay',{token:f})).state,'match');
+    assert.equal((await p('state',{token:h})).match.foe,'friend');
+    assert.equal((await p('state',{token:r})).state,'waiting');
+    assert.equal((await p('mode',{token:u,type:'public'})).state,'match','public players should pair');
+    srv.kill();await wait(300);fs.rmSync(path.join(dir,'demo.json'));
     // live mode with a fake Torn API: one good deposit, one wrong amount, repeated polls
     fs.writeFileSync(path.join(dir,'mock.js'),`const real=fetch;const t=Math.floor(Date.now()/1000)+5;
       const e=(sender,qty)=>({log:4103,timestamp:t,data:{sender,items:[{id:206,qty}]}});

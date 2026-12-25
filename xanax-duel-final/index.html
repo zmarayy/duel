@@ -12,25 +12,45 @@ button:active{transform:translateY(5px);box-shadow:none}button:disabled{opacity:
 .blob:before,.blob:after{content:"";position:absolute;top:28px;left:22px;width:11px;height:15px;border-radius:50%;background:var(--ink);animation:blink 3s infinite}.blob:after{left:52px}
 .hands{display:flex;justify-content:space-around;font-size:72px;margin:8px 0}
 .hands.go span{animation:shake .4s 3}.hands.go span+span{animation-name:shake2}.hands+p.go{animation:pop .3s 1.2s both}.picks button:not(:disabled):hover{animation:shake .5s}
+.soft{background:#fff}.code{font-size:36px;font-weight:700;letter-spacing:6px;background:var(--mint);border:3px dashed var(--ink);border-radius:18px;padding:8px;margin:8px 0;user-select:all}
+#pop{position:fixed;inset:0;background:#23264d99;display:grid;place-items:center;padding:16px;z-index:2;overflow:auto}#pop[hidden]{display:none}#pop .card{width:min(380px,100%)}
 .picks{display:flex;justify-content:center;gap:10px}.picks button{font-size:40px}
 i{position:fixed;top:-20px;width:12px;height:18px;border-radius:4px;animation:fall 2.5s ease-in forwards}
 @keyframes pop{from{transform:scale(.7);opacity:0}}@keyframes hop{50%{transform:translateY(-22px) scale(.95,1.08)}}@keyframes blink{95%{transform:scaleY(.1)}}
 @keyframes shake{50%{transform:translateY(-24px) rotate(-18deg)}}@keyframes shake2{50%{transform:translateY(-24px) rotate(18deg)}}@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}i{display:none}}
-</style><main><h1>Xanax Duel</h1><div id="app"></div><p><a href="#" onclick="logout();return false">Log out</a></p></main>
+</style><main><h1>Xanax Duel</h1><div id="app"></div><p><a href="#" onclick="logout();return false">Log out</a></p></main><div id="pop" hidden></div>
 <script>
 const app=document.getElementById('app'),E={rock:'✊',paper:'✋',scissors:'✌️'};
-let token=sessionStorage.t,shown='',party='',seenRound='',left=false;
-async function logout(){if(token)await api('logout');token='';delete sessionStorage.t;login()}
+let current={},token=sessionStorage.t,shown='',party='',seenRound='',left=false;
+async function logout(){closePop();if(token)await api('logout');token='';delete sessionStorage.t;login()}
 async function leave(){left=true;await api('refund')}
+const pop=document.getElementById('pop');
+function closePop(){pop.hidden=true}
+async function play(){left=false;await api('mode',{type:'public'})}
+function friendPop(){
+  pop.innerHTML=`<div class="card"><h2>Play a friend</h2><p>Your code. Give it to your friend:</p><div class="code">${esc(current.code)}</div><button class="soft" onclick="copyCode(this)">Copy code</button><p>Got your friend's code? Put it here:</p><input id="fc" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="Friend's code"><p id="err" role="alert"></p><button onclick="fc.value.trim()?joinFriend(fc.value.trim()):err.textContent='Type the code from your friend first.'">Join friend</button> <button onclick="joinFriend('')">Wait for friend</button><p><button class="soft" onclick="closePop()">Cancel</button></p></div>`;
+  pop.hidden=false;
+}
+function copyCode(b){navigator.clipboard?.writeText(current.code).then(()=>b.textContent='Copied')}
+async function joinFriend(code){
+  left=false;const j=await api('mode',{type:'friend',code});
+  if(j.error)err.textContent=j.error;else closePop();
+}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 async function api(path,data={}){const r=await fetch('/api/'+path,{method:'POST',body:JSON.stringify({token,...data})});const j=await r.json();if(r.status===401){token='';delete sessionStorage.t;login()}else if(j.state)draw(j);return j}
 function card(html){if(html!==shown){app.innerHTML='<div class="card">'+html+'</div>';shown=html}}
 function login(msg=''){card(`<div class="blob"></div><p>Beat another player at rock, paper, scissors.</p><a class="btn" target="_blank" rel="noopener" href="https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=XanaxDuel&type=1">Click here to get your API key</a><input id="k" type="password" placeholder="Paste your public key"><button onclick="go()">Log in</button><p><small>Public key only. Used once to check who you are, then thrown away.</small></p><p>${esc(msg)}</p>`)}
 async function go(){const j=await api('login',{key:k.value});if(j.token){token=sessionStorage.t=j.token;api('state')}else login(j.error)}
 function draw(s){
-  if(s.state==='pay')return card(`<div class="blob"></div>${left?'<p><b>You left. The admin will send your Xanax soon.</b></p>':''}<h2>Hi ${esc(s.me.name)}</h2><p>Send exactly <b>3 Xanax</b> to<br><a href="https://www.torn.com/profiles.php?XID=3177508" target="_blank">zmr [3177508]</a></p><p>Two players, 3 Xanax each. Winner gets 5.</p><p>Keep this page open. We check every few seconds.</p>${s.demo?`<button onclick="api('demo-pay')">Pretend I sent it</button>`:''}`);
-  if(s.state==='waiting')return card(`<div class="blob"></div><h2>Waiting room</h2><p>Your Xanax arrived. Finding you an opponent.</p><button onclick="leave()">Leave waiting room</button><p><small>If you leave, the admin will send your 3 Xanax back soon.</small></p>`);
+  current=s;
+  const gone=left?'<p><b>You left. The admin will send your Xanax soon.</b></p>':'';
+  const leaveBtn='<button class="soft" onclick="leave()">Leave waiting room</button><p><small>If you leave, the admin will send your 3 Xanax back soon.</small></p>';
+  if(s.state==='home')return card(`<div class="blob"></div>${gone}<h2>Hi ${esc(s.me.name)}</h2>${s.paid?'<p><b>Your 3 Xanax is here. Choose how to play.</b></p>':'<p>Two players, 3 Xanax each. Winner gets 5.</p>'}<button onclick="play()">Play</button> <button onclick="friendPop()">Play a friend</button>${s.paid?'<p></p>'+leaveBtn:''}`);
+  const how=s.mode==='public'?'Playing a random opponent.':s.friend?`Playing only with <b>${esc(s.friend)}</b>.`:`Waiting for your friend. Your code:<span class="code" style="display:block">${esc(s.code)}</span>`;
+  if(s.state==='pay')return card(`<div class="blob"></div><p>${how}</p><p>Send exactly <b>3 Xanax</b> to<br><a href="https://www.torn.com/profiles.php?XID=3177508" target="_blank" rel="noopener">zmr [3177508]</a></p><p>Keep this page open. We check every few seconds.</p>${s.demo?`<button onclick="api('demo-pay')">Pretend I sent it</button> `:''}<button class="soft" onclick="api('mode')">Back</button>`);
+  if(s.state==='waiting')return card(`<div class="blob"></div><h2>Waiting room</h2><p>${how}</p><button class="soft" onclick="api('mode')">Change how I play</button><p></p>${leaveBtn}`);
+  closePop();
   const m=s.match,l=m.last,key=m.id+':'+(l?l.round:0)+m.done;
   if(m.won&&party!==key){party=key;for(let n=0;n<60;n++){const c=document.createElement('i');c.style.cssText=`left:${Math.random()*100}vw;animation-delay:${Math.random()}s;background:${['#ffd23f','#ff7aa2','#6ee7b7','#fff'][n%4]}`;document.body.append(c);setTimeout(()=>c.remove(),3800)}}
   left=false;
