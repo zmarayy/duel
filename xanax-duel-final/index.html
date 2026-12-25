@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Xanax Duel</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#bfe6ff;--ink:#23264d;--sun:#ffd23f;--pink:#ff7aa2;--mint:#6ee7b7}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--sky);color:var(--ink);font:500 18px Fredoka,system-ui,sans-serif;text-align:center;padding:16px}
+main{width:min(420px,100%)}h1{font-size:44px;margin:12px 0}
+.card{background:#fff;border:4px solid var(--ink);border-radius:32px;box-shadow:0 10px 0 var(--ink);padding:28px 20px;animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
+button,input,.btn{font:inherit;color:inherit;border:3px solid var(--ink);border-radius:18px;padding:12px 18px}
+input{width:100%;margin:12px 0}button,.btn{background:var(--sun);box-shadow:0 5px 0 var(--ink);cursor:pointer;font-weight:700;display:inline-block;text-decoration:none}
+button:active{transform:translateY(5px);box-shadow:none}button:disabled{opacity:.45;cursor:default}button.on{opacity:1;background:var(--mint)}
+.blob{width:90px;height:80px;margin:auto;background:var(--pink);border:4px solid var(--ink);border-radius:50% 50% 45% 45%;position:relative;animation:hop 1s infinite}
+.blob:before,.blob:after{content:"";position:absolute;top:28px;left:22px;width:11px;height:15px;border-radius:50%;background:var(--ink);animation:blink 3s infinite}.blob:after{left:52px}
+.hands{display:flex;justify-content:space-around;font-size:72px;margin:8px 0}
+.hands.go span{animation:shake .4s 3}.hands.go span+span{animation-name:shake2}.hands+p.go{animation:pop .3s 1.2s both}.picks button:not(:disabled):hover{animation:shake .5s}
+.picks{display:flex;justify-content:center;gap:10px}.picks button{font-size:40px}
+i{position:fixed;top:-20px;width:12px;height:18px;border-radius:4px;animation:fall 2.5s ease-in forwards}
+@keyframes pop{from{transform:scale(.7);opacity:0}}@keyframes hop{50%{transform:translateY(-22px) scale(.95,1.08)}}@keyframes blink{95%{transform:scaleY(.1)}}
+@keyframes shake{50%{transform:translateY(-24px) rotate(-18deg)}}@keyframes shake2{50%{transform:translateY(-24px) rotate(18deg)}}@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}i{display:none}}
+</style><main><h1>Xanax Duel</h1><div id="app"></div><p><a href="#" onclick="logout();return false">Log out</a></p></main>
+<script>
+const app=document.getElementById('app'),E={rock:'✊',paper:'✋',scissors:'✌️'};
+let token=sessionStorage.t,shown='',party='',seenRound='',left=false;
+async function logout(){if(token)await api('logout');token='';delete sessionStorage.t;login()}
+async function leave(){left=true;await api('refund')}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+async function api(path,data={}){const r=await fetch('/api/'+path,{method:'POST',body:JSON.stringify({token,...data})});const j=await r.json();if(r.status===401){token='';delete sessionStorage.t;login()}else if(j.state)draw(j);return j}
+function card(html){if(html!==shown){app.innerHTML='<div class="card">'+html+'</div>';shown=html}}
+function login(msg=''){card(`<div class="blob"></div><p>Beat another player at rock, paper, scissors.</p><a class="btn" target="_blank" rel="noopener" href="https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=XanaxDuel&type=1">Click here to get your API key</a><input id="k" type="password" placeholder="Paste your public key"><button onclick="go()">Log in</button><p><small>Public key only. Used once to check who you are, then thrown away.</small></p><p>${esc(msg)}</p>`)}
+async function go(){const j=await api('login',{key:k.value});if(j.token){token=sessionStorage.t=j.token;api('state')}else login(j.error)}
+function draw(s){
+  if(s.state==='pay')return card(`<div class="blob"></div>${left?'<p><b>You left. The admin will send your Xanax soon.</b></p>':''}<h2>Hi ${esc(s.me.name)}</h2><p>Send exactly <b>3 Xanax</b> to<br><a href="https://www.torn.com/profiles.php?XID=3177508" target="_blank">zmr [3177508]</a></p><p>Two players, 3 Xanax each. Winner gets 5.</p><p>Keep this page open. We check every few seconds.</p>${s.demo?`<button onclick="api('demo-pay')">Pretend I sent it</button>`:''}`);
+  if(s.state==='waiting')return card(`<div class="blob"></div><h2>Waiting room</h2><p>Your Xanax arrived. Finding you an opponent.</p><button onclick="leave()">Leave waiting room</button><p><small>If you leave, the admin will send your 3 Xanax back soon.</small></p>`);
+  const m=s.match,l=m.last,key=m.id+':'+(l?l.round:0)+m.done;
+  if(m.won&&party!==key){party=key;for(let n=0;n<60;n++){const c=document.createElement('i');c.style.cssText=`left:${Math.random()*100}vw;animation-delay:${Math.random()}s;background:${['#ffd23f','#ff7aa2','#6ee7b7','#fff'][n%4]}`;document.body.append(c);setTimeout(()=>c.remove(),3800)}}
+  left=false;
+  const fresh=l&&seenRound!==m.id+':'+l.round;
+  if(fresh){seenRound=m.id+':'+l.round;setTimeout(()=>document.querySelectorAll('.hands span').forEach(h=>h.textContent=E[h.dataset.m]),1200);setTimeout(()=>document.querySelector('.hands')?.classList.remove('go'),1300)}
+  const hand=v=>`<span data-m="${v}">${fresh?E.rock:E[v]}</span>`;
+  const last=l?`<div class="hands${fresh?' go':''}">${hand(l.you)}${hand(l.them)}</div><p class="${fresh?'go':''}">Round ${l.round}: ${{win:'you take it',lose:'they take it',draw:'draw'}[l.result]}</p>`:'';
+  const end=m.refunded?'Nobody picked. Refunds are on the way.':m.won?'You win! 5 Xanax coming your way.':'You lost this one.';
+  card(`<h2>You ${m.mine} - ${m.theirs} ${esc(m.foe)}</h2>${last}`+(m.done?`<h2>${end}</h2><button onclick="api('again',{id:${m.id}})">Play again</button>`:
+   `<div class="picks">${Object.keys(E).map(v=>`<button aria-label="${v}" class="${m.picked===v?'on':''}" ${m.picked?'disabled':''} onclick="api('pick',{move:'${v}',id:${m.id},round:${m.round}})">${E[v]}</button>`).join('')}</div><p>${m.picked?'Locked in. Waiting for them.':'Pick your move. First to 2.'}<br><small>${Math.ceil(m.left/60)} min left</small></p>`));
+}
+token?api('state'):login();
+setInterval(()=>token&&api('state'),2000);
+</script></html>

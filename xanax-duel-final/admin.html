@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title>
+<style>body{font:16px system-ui;background:#bfe6ff;color:#23264d;max-width:720px;margin:auto;padding:16px}section{background:#fff;border:3px solid #23264d;border-radius:18px;padding:14px;margin:14px 0;overflow-x:auto}td{padding:6px 10px;border-bottom:1px solid #ddd}button,input{font:inherit;padding:8px 12px}</style>
+<h1>Admin</h1><input id="p" type="password" placeholder="Admin password"> <button onclick="load()">Refresh</button><div id="out"></div>
+<script>
+let owed={};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const table=rows=>'<table>'+rows.map(r=>'<tr><td>'+r.join('</td><td>')+'</td></tr>').join('')+'</table>';
+async function load(paid){
+  const j=await (await fetch('/api/admin',{method:'POST',body:JSON.stringify({pass:p.value,paid})})).json();
+  if(j.error)return out.textContent=j.error;
+  owed={};for(const x of j.payouts){const o=owed[x.id]??={qty:0,ns:[],why:[]};o.qty+=x.qty;o.ns.push(x.n);o.why.push(x.qty+' '+x.why)}
+  const total=j.payouts.reduce((n,x)=>n+x.qty,0);
+  out.innerHTML=`<section><h2>You owe ${total} Xanax</h2>${table(Object.entries(owed).map(([id,o])=>[`<a target="_blank" href="https://www.torn.com/profiles.php?XID=${+id}">[${+id}]</a>`,`<b>${o.qty} Xanax</b>`,esc(o.why.join('; ')),`<button onclick="sent(${+id})">I sent ${o.qty}</button>`]))}</section>
+<section><h2>Live</h2>Waiting: ${esc(j.waiting.join(', ')||'nobody')}<br>Playing: ${esc(j.playing.map(m=>m.join(' v ')).join(', ')||'nobody')}</section>
+<section><h2>Last 200 events</h2>${table(j.log.map(e=>[new Date(e.t).toLocaleString(),esc(e.event),esc(e.id),esc(e.info)]))}</section>`;
+}
+function sent(id){const o=owed[id];if(confirm(`Did you send ${o.qty} Xanax to [${id}]?`))load(o.ns)}
+</script>
